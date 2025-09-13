@@ -1,21 +1,27 @@
 package codtumlr.utility;
 
+import org.apache.avro.generic.GenericRecord;
+import org.mapstruct.*;
+
 import java.io.File;
 import java.io.FileWriter;
-import java.lang.reflect.Field;
-import java.lang.reflect.ParameterizedType;
-import java.lang.reflect.Type;
+import java.lang.reflect.*;
 import java.util.*;
 
 public class MapperGenerator {
 
-    public static void generate(Class<?> clazz, File outputDir) throws Exception {
-        // Skip generation for enum types
-        if (clazz.isEnum()) {
-            System.out.println("⚠ Skipping enum mapper generation for " + clazz.getName() +
-                    ". Use @Named methods in DTO mapper instead.");
-            return;
-        }
+    private static final Set<Class<?>> GENERATED_MAPPERS = new HashSet<>();
+
+    public static void generate(Class<?> clazz, File outputDir, ClassLoader loader) throws Exception {
+        GENERATED_MAPPERS.clear();
+        outputDir.mkdirs();
+        generateMapper(clazz, outputDir, loader);
+    }
+
+    private static void generateMapper(Class<?> clazz, File outputDir, ClassLoader loader) throws Exception {
+        if (clazz.isEnum() || GENERATED_MAPPERS.contains(clazz)) return;
+        GENERATED_MAPPERS.add(clazz);
+        System.out.println("Generating mapper for class : " + clazz.getName());
 
         String mapperName = clazz.getSimpleName() + "Mapper";
         String packageName = clazz.getPackageName();
@@ -23,43 +29,81 @@ public class MapperGenerator {
 
         StringBuilder sb = new StringBuilder();
         sb.append("package ").append(packageName).append(";\n\n");
+        sb.append("import ").append(clazz.getName()).append(";\n");
         sb.append("import org.apache.avro.generic.GenericRecord;\n");
         sb.append("import org.mapstruct.*;\n");
         sb.append("import java.util.*;\n\n");
+
         sb.append("@Mapper(componentModel = \"spring\")\n");
         sb.append("public interface ").append(mapperName).append(" {\n\n");
 
         // --- toRecord() method ---
         sb.append("    @Mappings({\n");
+        boolean hasMappings = false;
         for (Field field : clazz.getDeclaredFields()) {
-            if (java.lang.reflect.Modifier.isStatic(field.getModifiers())) continue;
-            sb.append(generateMappingAnnotation(field, true)).append(",\n");
+            if (Modifier.isStatic(field.getModifiers())) continue;
+            try {
+                resolveClass(field.getGenericType(), loader);
+                if (hasMappings) sb.append(",\n");
+                sb.append(generateMappingAnnotation(field, true));
+                hasMappings = true;
+            } catch (Exception e) {
+                System.err.println("⚠ Warning: Could not resolve field " + field.getName() +
+                        " in " + clazz.getName() + ". Skipping. Error: " + e.getMessage());
+            }
         }
-        sb.append("    })\n");
+
+        if (!hasMappings) {
+            System.out.println("⚠ No mappable fields found for " + clazz.getName() + ". Skipping mapper generation.");
+            return;
+        }
+
+        sb.append("\n    })\n");
         sb.append("    GenericRecord toRecord(").append(dtoName).append(" dto);\n\n");
 
         // --- fromRecord() method ---
         sb.append("    @Mappings({\n");
+        hasMappings = false;
         for (Field field : clazz.getDeclaredFields()) {
-            if (java.lang.reflect.Modifier.isStatic(field.getModifiers())) continue;
-            sb.append(generateMappingAnnotation(field, false)).append(",\n");
+            if (Modifier.isStatic(field.getModifiers())) continue;
+            try {
+                resolveClass(field.getGenericType(), loader);
+                if (hasMappings) sb.append(",\n");
+                sb.append(generateMappingAnnotation(field, false));
+                hasMappings = true;
+            } catch (Exception e) {
+                System.err.println("⚠ Warning: Could not resolve field " + field.getName() +
+                        " in " + clazz.getName() + ". Skipping. Error: " + e.getMessage());
+            }
         }
-        sb.append("    })\n");
+
+        sb.append("\n    })\n");
         sb.append("    ").append(dtoName).append(" fromRecord(GenericRecord record);\n\n");
 
-        // --- Conversion methods ---
+        // Generate conversion methods for enums and date/time fields
         for (Field field : clazz.getDeclaredFields()) {
-            if (java.lang.reflect.Modifier.isStatic(field.getModifiers())) continue;
-            String conversion = getConversionMethod(field);
-            if (conversion != null) {
-                sb.append(conversion).append("\n");
+            if (Modifier.isStatic(field.getModifiers())) continue;
+            String conversion = getConversionMethod(field, loader);
+            if (conversion != null) sb.append(conversion).append("\n");
+        }
+
+        // Recursively generate mappers for nested DTOs
+        for (Field field : clazz.getDeclaredFields()) {
+            if (Modifier.isStatic(field.getModifiers())) continue;
+            try {
+                Class<?> fieldClass = resolveClass(field.getGenericType(), loader);
+                if (!fieldClass.isPrimitive() && !fieldClass.getName().startsWith("java.") && !fieldClass.isEnum()) {
+                    generateMapper(fieldClass, outputDir, loader);
+                }
+            } catch (Exception e) {
+                System.err.println("⚠ Warning: Could not generate mapper for field " + field.getName() +
+                        " in " + clazz.getName() + ". Skipping nested mapper.");
             }
         }
 
         sb.append("}\n");
 
-        // Write to file
-        outputDir.mkdirs();
+        // Write mapper to file
         File outFile = new File(outputDir, mapperName + ".java");
         try (FileWriter writer = new FileWriter(outFile)) {
             writer.write(sb.toString());
@@ -68,8 +112,10 @@ public class MapperGenerator {
 
     private static String generateMappingAnnotation(Field field, boolean toRecord) {
         String fieldName = field.getName();
+        String sanitizedField = sanitizeName(fieldName);
         Class<?> type = field.getType();
-        String annotation = "        @Mapping(target = \"" + fieldName + "\", source = \"" + fieldName + "\"";
+
+        String annotation = "        @Mapping(target = \"" + sanitizedField + "\", source = \"" + fieldName + "\"";
 
         if (type.isEnum()) {
             annotation += ", qualifiedByName = \"" + (toRecord ? "to" : "from") + type.getSimpleName() + "\")";
@@ -84,8 +130,8 @@ public class MapperGenerator {
         return annotation;
     }
 
-    private static String getConversionMethod(Field field) {
-        Class<?> type = field.getType();
+    private static String getConversionMethod(Field field, ClassLoader loader) {
+        Class<?> type = resolveClass(field.getGenericType(), loader);
 
         if (type.isEnum()) {
             String enumName = type.getSimpleName();
@@ -126,7 +172,43 @@ public class MapperGenerator {
             );
         }
 
-        // For nested DTOs or collections, you can add custom logic here if needed
         return null;
+    }
+
+    private static Class<?> resolveClass(Type type, ClassLoader loader) {
+        try {
+            if (type == null) return Object.class;
+
+            if (type instanceof ParameterizedType) {
+                return resolveClass(((ParameterizedType) type).getRawType(), loader);
+            }
+            if (type instanceof Class<?>) return (Class<?>) type;
+            if (type instanceof TypeVariable<?> || type instanceof WildcardType) return Object.class;
+
+            String typeName = type.getTypeName();
+
+            // Try classloader first
+            try {
+                return Class.forName(typeName, true, loader);
+            } catch (ClassNotFoundException e) {
+                // Try inner class replacement
+                int lastDot = typeName.lastIndexOf('.');
+                while (lastDot > 0) {
+                    String innerName = typeName.substring(0, lastDot) + "$" + typeName.substring(lastDot + 1);
+                    try {
+                        return Class.forName(innerName, true, loader);
+                    } catch (ClassNotFoundException ignored) {}
+                    lastDot = typeName.lastIndexOf('.', lastDot - 1);
+                }
+                throw e;
+            }
+        } catch (Exception e) {
+            System.err.println("⚠ Could not resolve type " + type.getTypeName() + ". Using Object.");
+            return Object.class;
+        }
+    }
+
+    private static String sanitizeName(String name) {
+        return name.replaceAll("[^a-zA-Z0-9_]", "_");
     }
 }

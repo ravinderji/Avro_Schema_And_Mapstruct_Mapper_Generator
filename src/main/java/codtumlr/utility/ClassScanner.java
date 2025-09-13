@@ -4,47 +4,54 @@ import java.io.File;
 import java.io.IOException;
 import java.net.URL;
 import java.net.URLClassLoader;
-import java.util.Enumeration;
-import java.util.HashSet;
-import java.util.Set;
+import java.util.*;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
 
 public class ClassScanner {
 
-    public static Set<Class<?>> scan(String jarPath, String packageOrClass) throws IOException {
-        File jarFile = new File(jarPath);
-        if (!jarFile.exists() || !jarFile.isFile()) {
-            throw new IOException("Invalid JAR file: " + jarPath);
-        }
-
+    /**
+     * Scan a JAR for all classes under a package or a specific fully-qualified class.
+     *
+     * @param jarPath Path to the JAR
+     * @param pkgOrClass Package name (e.g., com.example.dto) or fully-qualified class (e.g., com.example.dto.User)
+     * @return Set of loaded Class objects
+     * @throws IOException
+     * @throws ClassNotFoundException
+     */
+    public static Set<Class<?>> scan(String jarPath, String pkgOrClass) throws IOException, ClassNotFoundException {
         Set<Class<?>> classes = new HashSet<>();
-        try (JarFile jar = new JarFile(jarFile);
-             URLClassLoader loader = new URLClassLoader(new URL[]{jarFile.toURI().toURL()},
-                     Thread.currentThread().getContextClassLoader())) {
 
-            Enumeration<JarEntry> entries = jar.entries();
-            while (entries.hasMoreElements()) {
-                JarEntry entry = entries.nextElement();
-                String name = entry.getName();
+        File jarFile = new File(jarPath);
+        if (!jarFile.exists()) throw new IOException("JAR file not found: " + jarPath);
 
-                if (name.endsWith(".class") && !name.contains("$")) {
-                    String className = name.replace("/", ".").substring(0, name.length() - 6);
+        try (JarFile jar = new JarFile(jarFile)) {
+            URL[] urls = {jarFile.toURI().toURL()};
+            try (URLClassLoader loader = new URLClassLoader(urls, ClassScanner.class.getClassLoader())) {
 
-                    boolean match =
-                            packageOrClass.equals(className) ||
-                                    className.startsWith(packageOrClass + ".");
+                boolean isPackage = !pkgOrClass.contains(".");
+                String pkgPath = pkgOrClass.replace('.', '/');
 
-                    if (match) {
-                        try {
-                            classes.add(loader.loadClass(className));
-                        } catch (Throwable ex) {
-                            System.err.println("⚠ Skipping " + className + ": " + ex.getMessage());
-                        }
+                Enumeration<JarEntry> entries = jar.entries();
+                while (entries.hasMoreElements()) {
+                    JarEntry entry = entries.nextElement();
+                    String name = entry.getName();
+
+                    if (!name.endsWith(".class")) continue;
+
+                    String className = name.replace('/', '.').replaceAll("\\.class$", "");
+
+                    if (pkgOrClass.equals(className)) {
+                        classes.add(loader.loadClass(className));
+                    } else if (className.startsWith(pkgOrClass)) {
+                        classes.add(loader.loadClass(className));
+                    } else if (className.startsWith(pkgPath)) {
+                        classes.add(loader.loadClass(className));
                     }
                 }
             }
         }
+
         return classes;
     }
 }

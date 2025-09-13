@@ -1,6 +1,8 @@
 package codtumlr.utility;
 
 import java.io.File;
+import java.net.URL;
+import java.net.URLClassLoader;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.Set;
@@ -10,11 +12,11 @@ import java.util.Set;
  *
  * Example usage:
  *
- *   java -jar avro-mapstruct-generator.jar \
- *     --jar=./target/my-dtos.jar \
- *     --packages=com.example.model,com.example.dto \
- *     --classes=com.example.model.User,com.example.dto.Order \
- *     --out=./generated
+ * java -jar avro-mapstruct-generator.jar \
+ *   --jar=./target/my-dtos.jar \
+ *   --packages=com.example.model,com.example.dto \
+ *   --classes=com.example.model.User,com.example.dto.Order \
+ *   --out=./generated
  */
 public class App {
 
@@ -24,16 +26,12 @@ public class App {
         String classes = null;
         String outDir = "./generated";
 
+        // Parse CLI arguments
         for (String arg : args) {
-            if (arg.startsWith("--jar=")) {
-                jarPath = arg.substring("--jar=".length());
-            } else if (arg.startsWith("--packages=")) {
-                packages = arg.substring("--packages=".length());
-            } else if (arg.startsWith("--classes=")) {
-                classes = arg.substring("--classes=".length());
-            } else if (arg.startsWith("--out=")) {
-                outDir = arg.substring("--out=".length());
-            }
+            if (arg.startsWith("--jar=")) jarPath = arg.substring("--jar=".length());
+            else if (arg.startsWith("--packages=")) packages = arg.substring("--packages=".length());
+            else if (arg.startsWith("--classes=")) classes = arg.substring("--classes=".length());
+            else if (arg.startsWith("--out=")) outDir = arg.substring("--out=".length());
         }
 
         if (jarPath == null) {
@@ -49,8 +47,12 @@ public class App {
 
         System.out.println("🔎 Scanning JAR: " + jarPath);
 
+        // Create a dedicated ClassLoader for the external JAR
+        URLClassLoader loader = new URLClassLoader(new URL[]{jarFile.toURI().toURL()}, App.class.getClassLoader());
+
         Set<Class<?>> dtoClasses = new HashSet<>();
 
+        // Scan packages
         if (packages != null && !packages.isEmpty()) {
             for (String pkg : packages.split(",")) {
                 pkg = pkg.trim();
@@ -60,6 +62,7 @@ public class App {
             }
         }
 
+        // Scan specific classes
         if (classes != null && !classes.isEmpty()) {
             for (String fqcn : classes.split(",")) {
                 fqcn = fqcn.trim();
@@ -77,14 +80,13 @@ public class App {
         System.out.println("👉 Found DTO classes: " + Arrays.toString(dtoClasses.toArray()));
 
         File outputDir = new File(outDir);
-        if (!outputDir.exists()) {
-            outputDir.mkdirs();
-        }
+        if (!outputDir.exists()) outputDir.mkdirs();
 
+        // Generate Avro schema and MapStruct mappers
         for (Class<?> dtoClass : dtoClasses) {
             try {
-                AvroSchemaGenerator.generate(dtoClass, outputDir);
-                MapperGenerator.generate(dtoClass, outputDir);
+                AvroSchemaGenerator.generate(dtoClass, outputDir, loader);
+                MapperGenerator.generate(dtoClass, outputDir, loader);
                 System.out.println("✅ Generated for " + dtoClass.getName());
             } catch (Exception e) {
                 System.err.println("❌ Failed for " + dtoClass.getName() + ": " + e.getMessage());
