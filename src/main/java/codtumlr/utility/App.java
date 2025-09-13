@@ -16,9 +16,13 @@ import java.util.Set;
  *   --jar=./target/my-dtos.jar \
  *   --packages=com.example.model,com.example.dto \
  *   --classes=com.example.model.User,com.example.dto.Order \
- *   --out=./generated
+ *   --out=./generated \
+ *   --schemaFlavor=INLINE|STANDALONE|BOTH
  */
 public class App {
+
+    // Default: generate both inline and standalone enums
+    public static String SCHEMA_FLAVOR = "BOTH";
 
     public static void main(String[] args) throws Exception {
         String jarPath = null;
@@ -32,6 +36,7 @@ public class App {
             else if (arg.startsWith("--packages=")) packages = arg.substring("--packages=".length());
             else if (arg.startsWith("--classes=")) classes = arg.substring("--classes=".length());
             else if (arg.startsWith("--out=")) outDir = arg.substring("--out=".length());
+            else if (arg.startsWith("--schemaFlavor=")) SCHEMA_FLAVOR = arg.substring("--schemaFlavor=".length()).toUpperCase();
         }
 
         if (jarPath == null) {
@@ -46,6 +51,7 @@ public class App {
         }
 
         System.out.println("🔎 Scanning JAR: " + jarPath);
+        System.out.println("💠 Schema flavor: " + SCHEMA_FLAVOR);
 
         // Create a dedicated ClassLoader for the external JAR
         URLClassLoader loader = new URLClassLoader(new URL[]{jarFile.toURI().toURL()}, App.class.getClassLoader());
@@ -85,7 +91,7 @@ public class App {
         // Generate Avro schema and MapStruct mappers
         for (Class<?> dtoClass : dtoClasses) {
             try {
-                AvroSchemaGenerator.generate(dtoClass, outputDir, loader);
+                AvroSchemaGenerator.generate(dtoClass, outputDir, loader, SCHEMA_FLAVOR);
                 MapperGenerator.generate(dtoClass, outputDir, loader);
                 System.out.println("✅ Generated for " + dtoClass.getName());
             } catch (Exception e) {
