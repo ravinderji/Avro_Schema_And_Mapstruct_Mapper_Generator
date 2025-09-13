@@ -1,0 +1,97 @@
+package codtumlr.utility;
+
+import java.io.File;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.Set;
+
+/**
+ * CLI entrypoint for schema + mapper generation.
+ *
+ * Example usage:
+ *
+ *   java -jar avro-mapstruct-generator.jar \
+ *     --jar=./target/my-dtos.jar \
+ *     --packages=com.example.model,com.example.dto \
+ *     --classes=com.example.model.User,com.example.dto.Order \
+ *     --out=./generated
+ */
+public class App {
+
+    public static void main(String[] args) throws Exception {
+        String jarPath = null;
+        String packages = null;
+        String classes = null;
+        String outDir = "./generated";
+
+        for (String arg : args) {
+            if (arg.startsWith("--jar=")) {
+                jarPath = arg.substring("--jar=".length());
+            } else if (arg.startsWith("--packages=")) {
+                packages = arg.substring("--packages=".length());
+            } else if (arg.startsWith("--classes=")) {
+                classes = arg.substring("--classes=".length());
+            } else if (arg.startsWith("--out=")) {
+                outDir = arg.substring("--out=".length());
+            }
+        }
+
+        if (jarPath == null) {
+            System.err.println("❌ Missing required parameter: --jar=<path-to-jar>");
+            System.exit(1);
+        }
+
+        File jarFile = new File(jarPath);
+        if (!jarFile.exists()) {
+            System.err.println("❌ JAR file not found: " + jarPath);
+            System.exit(1);
+        }
+
+        System.out.println("🔎 Scanning JAR: " + jarPath);
+
+        Set<Class<?>> dtoClasses = new HashSet<>();
+
+        if (packages != null && !packages.isEmpty()) {
+            for (String pkg : packages.split(",")) {
+                pkg = pkg.trim();
+                if (!pkg.isEmpty()) {
+                    dtoClasses.addAll(ClassScanner.scan(jarPath, pkg));
+                }
+            }
+        }
+
+        if (classes != null && !classes.isEmpty()) {
+            for (String fqcn : classes.split(",")) {
+                fqcn = fqcn.trim();
+                if (!fqcn.isEmpty()) {
+                    dtoClasses.addAll(ClassScanner.scan(jarPath, fqcn));
+                }
+            }
+        }
+
+        if (dtoClasses.isEmpty()) {
+            System.err.println("⚠ No DTO classes found.");
+            System.exit(0);
+        }
+
+        System.out.println("👉 Found DTO classes: " + Arrays.toString(dtoClasses.toArray()));
+
+        File outputDir = new File(outDir);
+        if (!outputDir.exists()) {
+            outputDir.mkdirs();
+        }
+
+        for (Class<?> dtoClass : dtoClasses) {
+            try {
+                AvroSchemaGenerator.generate(dtoClass, outputDir);
+                MapperGenerator.generate(dtoClass, outputDir);
+                System.out.println("✅ Generated for " + dtoClass.getName());
+            } catch (Exception e) {
+                System.err.println("❌ Failed for " + dtoClass.getName() + ": " + e.getMessage());
+                e.printStackTrace();
+            }
+        }
+
+        System.out.println("🎉 Code generation complete. Output in: " + outputDir.getAbsolutePath());
+    }
+}

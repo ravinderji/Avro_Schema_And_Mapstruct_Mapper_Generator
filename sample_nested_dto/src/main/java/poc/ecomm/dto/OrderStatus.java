@@ -1,0 +1,20 @@
+package poc.ecomm.dto;
+
+public enum OrderStatus {
+    DRAFT,
+    PENDING_PAYMENT,
+    PAYMENT_RECEIVED,
+    PROCESSING,
+    PARTIALLY_SHIPPED,
+    SHIPPED,
+    DELIVERED,
+    COMPLETED,
+    ON_HOLD,
+    CANCELLED,
+    REFUNDED,
+    FAILED,
+    RETURN_REQUESTED,
+    RETURN_RECEIVED,
+    RETURN_APPROVED,
+    REFUND_PROCESSED
+}
