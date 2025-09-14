@@ -26,7 +26,7 @@ import java.util.jar.JarFile;
  * Set<Class<?>> specificClasses = ClassScanner.scan("path/to/your.jar", "com.example.dto.User");
  * </pre>
  *
- * @author Ravinderjeet Singh Nagapl
+ * @author Ravinderjeet Singh Nagpal
  * @version 1.0.0
  * @since 2025-09-14
  */

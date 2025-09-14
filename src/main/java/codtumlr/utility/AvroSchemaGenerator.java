@@ -29,7 +29,7 @@ import java.util.*;
  *   <li>Handles Java 8 date/time types through Jackson's JavaTimeModule</li>
  * </ul>
  *
- * @author Ravinderjeet Singh Nagapl
+ * @author Ravinderjeet Singh Nagpal
  * @version 1.0.0
  * @since 2025-09-14
  */

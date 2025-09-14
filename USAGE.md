@@ -258,4 +258,4 @@ To experiment with different DTO structures:
 3. Run the generator to see how the schemas and mappers are updated
 
 ---
- 2025 Ravinderjeet Singh Nagapl. All rights reserved.
+2025 Ravinderjeet Singh Nagpal. All rights reserved.

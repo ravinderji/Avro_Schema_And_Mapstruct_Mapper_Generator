@@ -23,7 +23,7 @@ import java.util.Set;
  *   --out=./generated
  * </pre>
  *
- * @author Ravinderjeet Singh Nagapl
+ * @author Ravinderjeet Singh Nagpal
  * @version 1.0.0
  * @since 2025-09-14
  */
