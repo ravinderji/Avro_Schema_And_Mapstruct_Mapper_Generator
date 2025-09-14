@@ -1,4 +1,4 @@
-# Avro MapStruct Generator
+# Avro Schema And MapStruct Mapper Generator
 
 A powerful Java utility for generating Avro schemas and MapStruct mappers from Java DTO classes with minimal configuration.
 
