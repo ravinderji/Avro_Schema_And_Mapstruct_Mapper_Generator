@@ -1,0 +1,33 @@
+{
+  "type" : "record",
+  "name" : "OrderStatusHistory",
+  "namespace" : "poc.ecomm.dto",
+  "fields" : [ {
+    "name" : "changedAt",
+    "type" : [ "null", "string" ]
+  }, {
+    "name" : "changedBy",
+    "type" : [ "null", "string" ]
+  }, {
+    "name" : "id",
+    "type" : [ "null", "string" ]
+  }, {
+    "name" : "metadata",
+    "type" : [ "null", {
+      "type" : "map",
+      "values" : "string"
+    } ]
+  }, {
+    "name" : "newStatus",
+    "type" : [ "null", "poc.ecomm.dto.OrderStatus" ]
+  }, {
+    "name" : "notes",
+    "type" : [ "null", "string" ]
+  }, {
+    "name" : "previousStatus",
+    "type" : [ "null", "OrderStatus" ]
+  }, {
+    "name" : "reason",
+    "type" : [ "null", "string" ]
+  } ]
+}

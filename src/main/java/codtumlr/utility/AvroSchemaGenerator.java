@@ -1,281 +1,196 @@
 package codtumlr.utility;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.fasterxml.jackson.databind.SerializationFeature;
+import com.fasterxml.jackson.dataformat.avro.AvroMapper;
+import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import org.apache.avro.Schema;
-import org.apache.avro.SchemaBuilder;
 
 import java.io.File;
 import java.io.FileWriter;
-import java.lang.reflect.*;
 import java.util.*;
 
+/**
+ * AvroSchemaGenerator
+ *
+ * - Externalizes nested named types (record/enum) into separate .avsc files.
+ * - Replaces inline definitions with fully-qualified-name references in parent schema.
+ * - Writes the root schema only once under its namespace path to avoid duplicates.
+ * - Sanitizes filenames to avoid illegal characters.
+ */
 public class AvroSchemaGenerator {
 
-    private static final Map<Class<?>, Schema> SCHEMA_CACHE = new HashMap<>();
-    private static final Set<Class<?>> GENERATED_ENUMS = new HashSet<>();
-    private static final Set<Class<?>> GENERATED_RECORDS = new HashSet<>();
-    private static SchemaFlavor schemaFlavor = SchemaFlavor.BOTH;
+    private static final ObjectMapper JSON = new ObjectMapper();
+    private static final LinkedHashMap<String, JsonNode> externalized = new LinkedHashMap<>();
 
-    public static void generate(Class<?> clazz, File outputDir, ClassLoader loader, String flavor) throws Exception {
-        if (flavor != null) {
-            schemaFlavor = SchemaFlavor.valueOf(flavor.toUpperCase());
+    public static void generate(Class<?> rootClazz, File outputDir) throws Exception {
+        outputDir.mkdirs();
+        externalized.clear();
+
+        // Build raw Avro Schema using Jackson AvroMapper
+        AvroMapper avroMapper = AvroMapper.builder()
+                .addModule(new JavaTimeModule())
+                .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
+                .build();
+
+        Schema rawSchema = avroMapper.schemaFor(rootClazz).getAvroSchema();
+
+        // Convert raw schema to JSON tree
+        JsonNode rawJson = JSON.readTree(rawSchema.toString(true));
+
+        // Transform JSON tree and externalize nested named types
+        JsonNode cleanedRoot = transformNode(rawJson, getNamespace(rawJson), true);
+
+        // Write externalized types first
+        for (Map.Entry<String, JsonNode> e : externalized.entrySet()) {
+            String fqName = e.getKey();
+            JsonNode node = e.getValue();
+            writeSchemaFile(outputDir, fqName, node);
         }
 
-        SCHEMA_CACHE.clear();
-        GENERATED_ENUMS.clear();
-        GENERATED_RECORDS.clear();
-
-        // Only create output directory if we're going to write files
-        if (schemaFlavor != SchemaFlavor.INLINE) {
-            outputDir.mkdirs();
-        }
-
-        // Build the schema (this will handle caching and recursion)
-        Schema schema = buildSchema(clazz, outputDir, loader, clazz);
-
-        // Only write schema files for STANDALONE or BOTH modes
-        if (schemaFlavor != SchemaFlavor.INLINE) {
-            writeSchemaFile(schema, clazz.getSimpleName(), outputDir);
-        }
+        // Write root schema under its namespace path
+        String rootFQName = getFQName(cleanedRoot, getNamespace(cleanedRoot));
+        writeSchemaFile(outputDir, rootFQName, cleanedRoot);
     }
 
-    private static Schema buildSchema(Class<?> clazz, File outputDir, ClassLoader loader, Class<?> selfClazz) {
-        if (clazz == null) return Schema.create(Schema.Type.NULL);
+    private static void writeSchemaFile(File outputDir, String fqName, JsonNode node) throws Exception {
+        // Split FQ name by '.' and sanitize each segment
+        String path = Arrays.stream(fqName.split("\\."))
+                .map(AvroSchemaGenerator::sanitizeFileName)
+                .reduce((a, b) -> a + File.separator + b)
+                .orElse(sanitizeFileName(fqName));
 
-        // Return cached schema if available
-        if (SCHEMA_CACHE.containsKey(clazz)) {
-            Schema cached = SCHEMA_CACHE.get(clazz);
-            return Schema.createRecord(cached.getName(), null, cached.getNamespace(), false);
+        File f = new File(outputDir, path + ".avsc");
+        f.getParentFile().mkdirs();
+        try (FileWriter fw = new FileWriter(f)) {
+            fw.write(JSON.writerWithDefaultPrettyPrinter().writeValueAsString(node));
         }
-
-        if (clazz.isEnum()) return handleEnumSchema(clazz, outputDir);
-
-        // Create the schema
-        Schema schema = Schema.createRecord(
-                sanitizeName(clazz.getSimpleName()),
-                null,
-                clazz.getPackageName(),
-                false
-        );
-
-        // Cache the schema before processing fields to handle recursive types
-        SCHEMA_CACHE.put(clazz, schema);
-
-        // Build fields
-        List<Schema.Field> fieldList = new ArrayList<>();
-        for (Field field : clazz.getDeclaredFields()) {
-            if (Modifier.isStatic(field.getModifiers())) continue;
-            try {
-                Schema fieldSchema = mapFieldToSchema(field, field.getGenericType(), outputDir, loader, selfClazz);
-                if (fieldSchema != null) {
-                    fieldList.add(new Schema.Field(
-                            sanitizeName(field.getName()),
-                            fieldSchema,
-                            null,
-                            (Object) null
-                    ));
-                }
-            } catch (Exception e) {
-                System.err.println("⚠ Warning: Field " + field.getName() +
-                        " in " + clazz.getName() + " fallback to STRING. Error: " + e.getMessage());
-                fieldList.add(new Schema.Field(
-                        sanitizeName(field.getName()),
-                        Schema.create(Schema.Type.STRING),
-                        null,
-                        (Object) null
-                ));
-            }
-        }
-
-        // Set the fields on the schema
-        schema.setFields(fieldList);
-
-        // For STANDALONE or BOTH modes, write the schema to a file
-        if (schemaFlavor != SchemaFlavor.INLINE) {
-            createStandaloneRecord(clazz, schema, outputDir);
-        }
-
-        return schema;
+        System.out.println("Wrote schema: " + f.getAbsolutePath());
     }
 
-    private static Schema mapFieldToSchema(Field field, Type type, File outputDir, ClassLoader loader, Class<?> selfClazz) {
-        try {
-            Class<?> clazz = resolveClass(type, loader);
-            if (clazz == null) {
-                return Schema.create(Schema.Type.NULL);
-            }
-
-            // Handle arrays
-            if (clazz.isArray()) {
-                return Schema.createArray(
-                        mapFieldToSchema(null, clazz.getComponentType(), outputDir, loader, selfClazz)
-                );
-            }
-
-            // Handle collections
-            if (Collection.class.isAssignableFrom(clazz)) {
-                Type elementType = Object.class;
-                if (type instanceof ParameterizedType) {
-                    Type[] typeArgs = ((ParameterizedType) type).getActualTypeArguments();
-                    if (typeArgs.length > 0) elementType = typeArgs[0];
-                }
-                return Schema.createArray(
-                        mapFieldToSchema(null, elementType, outputDir, loader, selfClazz)
-                );
-            }
-
-            // Handle maps
-            if (Map.class.isAssignableFrom(clazz)) {
-                Type valueType = Object.class;
-                if (type instanceof ParameterizedType) {
-                    Type[] typeArgs = ((ParameterizedType) type).getActualTypeArguments();
-                    if (typeArgs.length > 1) valueType = typeArgs[1];
-                }
-                return Schema.createMap(
-                        mapFieldToSchema(null, valueType, outputDir, loader, selfClazz)
-                );
-            }
-
-            // Handle enums
-            if (clazz.isEnum()) {
-                return handleEnumSchema(clazz, outputDir);
-            }
-
-            // Handle nested records
-            if (!clazz.isPrimitive() && !clazz.getName().startsWith("java.")) {
-                // Handle self-references
-                if (clazz == selfClazz) {
-                    return SCHEMA_CACHE.getOrDefault(
-                            clazz,
-                            Schema.createRecord(
-                                    clazz.getSimpleName(),
-                                    null,
-                                    clazz.getPackageName(),
-                                    false
-                            )
-                    );
-                }
-
-                // For STANDALONE mode, return a reference
-                if (schemaFlavor == SchemaFlavor.STANDALONE) {
-                    return Schema.createRecord(
-                            clazz.getSimpleName(),
-                            null,
-                            clazz.getPackageName(),
-                            false
-                    );
-                }
-
-                // Build the nested schema
-                Schema nestedSchema = buildSchema(clazz, outputDir, loader, clazz);
-
-                // For BOTH mode, return a reference
-                if (schemaFlavor == SchemaFlavor.BOTH) {
-                    return Schema.createRecord(
-                            clazz.getSimpleName(),
-                            null,
-                            clazz.getPackageName(),
-                            false
-                    );
-                }
-
-                return nestedSchema;
-            }
-
-            // Handle primitive and Java built-in types
-            return TypeUtils.mapToAvroType(clazz);
-
-        } catch (Exception e) {
-            System.err.println("⚠ Could not map type " + type.getTypeName() +
-                    ". Using STRING. Error: " + e.getMessage());
-            return Schema.create(Schema.Type.STRING);
-        }
-    }
-
-    private static Schema handleEnumSchema(Class<?> enumClass, File outputDir) {
-        // For INLINE mode, just return the inline schema
-        if (schemaFlavor == SchemaFlavor.INLINE) {
-            return createInlineEnum(enumClass);
-        }
-
-        // For STANDALONE or BOTH modes, create the standalone enum
-        if (schemaFlavor == SchemaFlavor.STANDALONE || schemaFlavor == SchemaFlavor.BOTH) {
-            createStandaloneEnum(enumClass, outputDir);
-        }
-
-        // Return appropriate schema based on mode
-        return schemaFlavor == SchemaFlavor.BOTH
-                ? createInlineEnum(enumClass)
-                : Schema.createRecord(enumClass.getSimpleName(), null, enumClass.getPackageName(), false);
-    }
-
-    private static Schema createInlineEnum(Class<?> enumClass) {
-        String name = enumClass.getSimpleName();
-        String namespace = enumClass.getPackageName();
-        List<String> symbols = new ArrayList<>();
-        for (Object constant : enumClass.getEnumConstants()) {
-            symbols.add(constant.toString());
-        }
-        return Schema.createEnum(name, null, namespace, symbols);
-    }
-
-    private static Schema createStandaloneEnum(Class<?> enumClass, File outputDir) {
-        if (GENERATED_ENUMS.contains(enumClass)) {
-            return SCHEMA_CACHE.get(enumClass);
-        }
-
-        Schema enumSchema = createInlineEnum(enumClass);
-        GENERATED_ENUMS.add(enumClass);
-        SCHEMA_CACHE.put(enumClass, enumSchema);
-
-        try {
-            writeSchemaFile(enumSchema, enumClass.getSimpleName(), outputDir);
-        } catch (Exception e) {
-            System.err.println("⚠ Could not write enum " + enumClass.getName() + ": " + e.getMessage());
-        }
-        return enumSchema;
-    }
-
-    private static void createStandaloneRecord(Class<?> clazz, Schema schema, File outputDir) {
-        if (GENERATED_RECORDS.contains(clazz)) return;
-        GENERATED_RECORDS.add(clazz);
-
-        try {
-            writeSchemaFile(schema, clazz.getSimpleName(), outputDir);
-        } catch (Exception e) {
-            System.err.println("⚠ Could not write record " + clazz.getName() + ": " + e.getMessage());
-        }
-    }
-
-    private static void writeSchemaFile(Schema schema, String name, File outputDir) throws Exception {
-        File outFile = new File(outputDir, sanitizeName(name) + ".avsc");
-        try (FileWriter writer = new FileWriter(outFile)) {
-            writer.write(schema.toString(true));
-        }
-    }
-
-    private static String sanitizeName(String name) {
+    private static String sanitizeFileName(String name) {
+        // Replace any character not allowed in filenames with underscore
         return name.replaceAll("[^a-zA-Z0-9_]", "_");
     }
 
-    private static Class<?> resolveClass(Type type, ClassLoader classLoader) {
-        try {
-            if (type == null) return null;
-            if (type instanceof Class<?>) return (Class<?>) type;
-            if (type instanceof ParameterizedType) {
-                return resolveClass(((ParameterizedType) type).getRawType(), classLoader);
-            }
-            if (type instanceof TypeVariable || type instanceof WildcardType) {
-                return Object.class;
+    private static JsonNode transformNode(JsonNode node, String parentNamespace, boolean isRoot) {
+        if (node == null || node.isNull()) return node;
+
+        if (node.isObject()) {
+            ObjectNode obj = (ObjectNode) node;
+            JsonNode typeNode = obj.get("type");
+            String typeStr = (typeNode != null && typeNode.isTextual()) ? typeNode.asText() : null;
+            boolean isNamedType = typeStr != null && (typeStr.equals("record") || typeStr.equals("enum")) && obj.has("name");
+
+            if (isNamedType) {
+                String name = obj.get("name").asText();
+                String namespace = obj.has("namespace") ? obj.get("namespace").asText() : parentNamespace;
+                String fqName = (namespace != null && !namespace.isEmpty()) ? (namespace + "." + name) : name;
+
+                if (!isRoot) {
+                    // Transform children first
+                    ObjectNode processedNamed = JSON.createObjectNode();
+                    Iterator<Map.Entry<String, JsonNode>> fields = obj.fields();
+                    while (fields.hasNext()) {
+                        Map.Entry<String, JsonNode> ent = fields.next();
+                        String key = ent.getKey();
+                        JsonNode val = ent.getValue();
+                        if ("fields".equals(key) && val.isArray()) {
+                            ArrayNode fieldsArr = JSON.createArrayNode();
+                            for (JsonNode f : val) {
+                                ObjectNode fNode = JSON.createObjectNode();
+                                if (f.has("name")) fNode.set("name", f.get("name"));
+                                if (f.has("doc")) fNode.set("doc", f.get("doc"));
+                                fNode.set("type", transformNode(f.get("type"), namespace, false));
+                                if (f.has("default")) fNode.set("default", f.get("default"));
+                                if (f.has("order")) fNode.set("order", f.get("order"));
+                                if (f.has("aliases")) fNode.set("aliases", f.get("aliases"));
+                                fieldsArr.add(fNode);
+                            }
+                            processedNamed.set("fields", fieldsArr);
+                        } else if ("symbols".equals(key) && val.isArray()) {
+                            processedNamed.set("symbols", val.deepCopy());
+                        } else if ("type".equals(key) || "name".equals(key) || "namespace".equals(key) || "doc".equals(key) || "aliases".equals(key)) {
+                            processedNamed.set(key, val);
+                        } else {
+                            processedNamed.set(key, transformNode(val, namespace, false));
+                        }
+                    }
+
+                    // Avoid duplicate writes
+                    externalized.putIfAbsent(sanitizeFQName(fqName), processedNamed);
+
+                    // Replace inline definition with fully-qualified-name reference
+                    return JSON.getNodeFactory().textNode(sanitizeFQName(fqName));
+                }
+                // Root node: fall through to transform children in-place
             }
 
-            String typeName = type.toString();
-            if (typeName.contains("<")) {
-                typeName = typeName.substring(0, typeName.indexOf('<'));
+            // Transform object properties recursively
+            ObjectNode out = JSON.createObjectNode();
+            String myNs = node.has("namespace") ? node.get("namespace").asText() : parentNamespace;
+            Iterator<Map.Entry<String, JsonNode>> it = obj.fields();
+            while (it.hasNext()) {
+                Map.Entry<String, JsonNode> ent = it.next();
+                String key = ent.getKey();
+                JsonNode child = ent.getValue();
+                if ("type".equals(key)) {
+                    out.set("type", transformNode(child, myNs, false));
+                } else if ("fields".equals(key) && child.isArray()) {
+                    ArrayNode fieldsArr = JSON.createArrayNode();
+                    for (JsonNode f : child) {
+                        ObjectNode fNode = JSON.createObjectNode();
+                        if (f.has("name")) fNode.set("name", f.get("name"));
+                        if (f.has("doc")) fNode.set("doc", f.get("doc"));
+                        fNode.set("type", transformNode(f.get("type"), myNs, false));
+                        if (f.has("default")) fNode.set("default", f.get("default"));
+                        if (f.has("order")) fNode.set("order", f.get("order"));
+                        if (f.has("aliases")) fNode.set("aliases", f.get("aliases"));
+                        fieldsArr.add(fNode);
+                    }
+                    out.set("fields", fieldsArr);
+                } else {
+                    out.set(key, transformNode(child, myNs, false));
+                }
             }
-            return Class.forName(typeName, true, classLoader);
-        } catch (Exception e) {
-            System.err.println("⚠ Could not resolve type " + type + ": " + e.getMessage());
-            return Object.class;
+            return out;
         }
+
+        // Array (for unions, array items)
+        if (node.isArray()) {
+            ArrayNode arr = JSON.createArrayNode();
+            for (JsonNode e : node) {
+                arr.add(transformNode(e, parentNamespace, false));
+            }
+            return arr;
+        }
+
+        // Primitives: return as-is
+        return node;
     }
+
+    private static String getNamespace(JsonNode node) {
+        return (node != null && node.has("namespace") && node.get("namespace").isTextual())
+                ? node.get("namespace").asText() : null;
+    }
+
+    private static String getFQName(JsonNode node, String defaultNamespace) {
+        if (node.has("name")) {
+            String name = node.get("name").asText();
+            String ns = node.has("namespace") ? node.get("namespace").asText() : defaultNamespace;
+            return (ns != null && !ns.isEmpty()) ? ns + "." + name : name;
+        }
+        return "UnknownRoot";
+    }
+
+    private static String sanitizeFQName(String fqName) {
+        return Arrays.stream(fqName.split("\\."))
+                .map(AvroSchemaGenerator::sanitizeFileName)
+                .reduce((a, b) -> a + "." + b)
+                .orElse(sanitizeFileName(fqName));
+    }
+
 }

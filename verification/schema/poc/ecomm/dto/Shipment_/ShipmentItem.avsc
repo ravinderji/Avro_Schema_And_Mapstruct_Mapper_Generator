@@ -1,0 +1,24 @@
+{
+  "type" : "record",
+  "name" : "ShipmentItem",
+  "namespace" : "poc.ecomm.dto.Shipment$",
+  "fields" : [ {
+    "name" : "description",
+    "type" : [ "null", "string" ]
+  }, {
+    "name" : "id",
+    "type" : [ "null", "string" ]
+  }, {
+    "name" : "orderItemId",
+    "type" : [ "null", "string" ]
+  }, {
+    "name" : "quantity",
+    "type" : {
+      "type" : "int",
+      "java-class" : "java.lang.Integer"
+    }
+  }, {
+    "name" : "sku",
+    "type" : [ "null", "string" ]
+  } ]
+}

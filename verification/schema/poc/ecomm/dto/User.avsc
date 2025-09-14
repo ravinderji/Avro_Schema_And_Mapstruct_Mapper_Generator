@@ -1,0 +1,69 @@
+{
+  "type" : "record",
+  "name" : "User",
+  "fields" : [ {
+    "name" : "active",
+    "type" : "boolean"
+  }, {
+    "name" : "addresses",
+    "type" : [ "null", {
+      "type" : "array",
+      "items" : "Address"
+    } ]
+  }, {
+    "name" : "dateOfBirth",
+    "type" : [ "null", "string" ]
+  }, {
+    "name" : "directReports",
+    "type" : [ "null", {
+      "type" : "array",
+      "items" : "User"
+    } ]
+  }, {
+    "name" : "email",
+    "type" : [ "null", "string" ]
+  }, {
+    "name" : "firstName",
+    "type" : [ "null", "string" ]
+  }, {
+    "name" : "id",
+    "type" : [ "null", "string" ]
+  }, {
+    "name" : "lastName",
+    "type" : [ "null", "string" ]
+  }, {
+    "name" : "manager",
+    "type" : [ "null", "User" ]
+  }, {
+    "name" : "orders",
+    "type" : [ "null", {
+      "type" : "array",
+      "items" : "Order"
+    } ]
+  }, {
+    "name" : "paymentMethods",
+    "type" : [ "null", {
+      "type" : "map",
+      "values" : "poc.ecomm.dto.PaymentMethod"
+    } ]
+  }, {
+    "name" : "preferences",
+    "type" : [ "null", {
+      "type" : "map",
+      "values" : "string"
+    } ]
+  }, {
+    "name" : "roles",
+    "type" : [ "null", {
+      "type" : "array",
+      "items" : "string",
+      "java-class" : "java.util.Set"
+    } ]
+  }, {
+    "name" : "status",
+    "type" : [ "null", "poc.ecomm.dto.AccountStatus" ]
+  }, {
+    "name" : "username",
+    "type" : [ "null", "string" ]
+  } ]
+}

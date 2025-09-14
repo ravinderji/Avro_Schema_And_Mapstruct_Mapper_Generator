@@ -1,0 +1,24 @@
+{
+  "type" : "record",
+  "name" : "ShipmentEvent",
+  "namespace" : "poc.ecomm.dto.Shipment$",
+  "fields" : [ {
+    "name" : "carrierStatus",
+    "type" : [ "null", "string" ]
+  }, {
+    "name" : "date",
+    "type" : [ "null", "string" ]
+  }, {
+    "name" : "description",
+    "type" : [ "null", "string" ]
+  }, {
+    "name" : "eventCode",
+    "type" : [ "null", "string" ]
+  }, {
+    "name" : "location",
+    "type" : [ "null", "string" ]
+  }, {
+    "name" : "status",
+    "type" : [ "null", "string" ]
+  } ]
+}

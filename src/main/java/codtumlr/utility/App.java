@@ -22,7 +22,7 @@ import java.util.Set;
 public class App {
 
     // Default: generate both inline and standalone enums
-    public static String SCHEMA_FLAVOR = "BOTH";
+    //public static String SCHEMA_FLAVOR = "BOTH";
 
     public static void main(String[] args) throws Exception {
         String jarPath = null;
@@ -30,14 +30,18 @@ public class App {
         String classes = null;
         String outDir = "./generated";
 
+
         // Parse CLI arguments
         for (String arg : args) {
             if (arg.startsWith("--jar=")) jarPath = arg.substring("--jar=".length());
             else if (arg.startsWith("--packages=")) packages = arg.substring("--packages=".length());
             else if (arg.startsWith("--classes=")) classes = arg.substring("--classes=".length());
             else if (arg.startsWith("--out=")) outDir = arg.substring("--out=".length());
-            else if (arg.startsWith("--schemaFlavor=")) SCHEMA_FLAVOR = arg.substring("--schemaFlavor=".length()).toUpperCase();
+            //else if (arg.startsWith("--schemaFlavor=")) SCHEMA_FLAVOR = arg.substring("--schemaFlavor=".length()).toUpperCase();
         }
+
+        String schemaOutDir = outDir+"/schema";
+        String mapperOutDir = outDir+"/mapper";
 
         if (jarPath == null) {
             System.err.println("❌ Missing required parameter: --jar=<path-to-jar>");
@@ -51,7 +55,7 @@ public class App {
         }
 
         System.out.println("🔎 Scanning JAR: " + jarPath);
-        System.out.println("💠 Schema flavor: " + SCHEMA_FLAVOR);
+        //System.out.println("💠 Schema flavor: " + SCHEMA_FLAVOR);
 
         // Create a dedicated ClassLoader for the external JAR
         URLClassLoader loader = new URLClassLoader(new URL[]{jarFile.toURI().toURL()}, App.class.getClassLoader());
@@ -86,13 +90,17 @@ public class App {
         System.out.println("👉 Found DTO classes: " + Arrays.toString(dtoClasses.toArray()));
 
         File outputDir = new File(outDir);
+        File schemaOutputDir = new File(schemaOutDir);
+        File mapperOutputDir = new File(mapperOutDir);
         if (!outputDir.exists()) outputDir.mkdirs();
+        if (!schemaOutputDir.exists()) schemaOutputDir.mkdirs();
+        if (!mapperOutputDir.exists()) mapperOutputDir.mkdirs();
 
         // Generate Avro schema and MapStruct mappers
         for (Class<?> dtoClass : dtoClasses) {
             try {
-                AvroSchemaGenerator.generate(dtoClass, outputDir, loader, SCHEMA_FLAVOR);
-                MapperGenerator.generate(dtoClass, outputDir, loader);
+                AvroSchemaGenerator.generate(dtoClass, schemaOutputDir);
+                MapperGenerator.generate(dtoClass, mapperOutputDir, loader);
                 System.out.println("✅ Generated for " + dtoClass.getName());
             } catch (Exception e) {
                 System.err.println("❌ Failed for " + dtoClass.getName() + ": " + e.getMessage());

@@ -1,0 +1,5 @@
+{
+  "type" : "enum",
+  "name" : "TransactionStatus",
+  "symbols" : [ "PENDING", "PROCESSING", "COMPLETED", "FAILED", "DECLINED", "VOIDED", "REFUNDED" ]
+}

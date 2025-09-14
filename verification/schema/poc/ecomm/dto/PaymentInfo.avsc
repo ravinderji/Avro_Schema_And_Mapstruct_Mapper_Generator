@@ -1,0 +1,56 @@
+{
+  "type" : "record",
+  "name" : "PaymentInfo",
+  "fields" : [ {
+    "name" : "amount",
+    "type" : [ "null", {
+      "type" : "string",
+      "java-class" : "java.math.BigDecimal"
+    } ]
+  }, {
+    "name" : "currency",
+    "type" : [ "null", "string" ]
+  }, {
+    "name" : "failureReason",
+    "type" : [ "null", "string" ]
+  }, {
+    "name" : "gatewayResponseCode",
+    "type" : [ "null", "string" ]
+  }, {
+    "name" : "gatewayResponseMessage",
+    "type" : [ "null", "string" ]
+  }, {
+    "name" : "gatewayTransactionId",
+    "type" : [ "null", "string" ]
+  }, {
+    "name" : "id",
+    "type" : [ "null", "string" ]
+  }, {
+    "name" : "metadata",
+    "type" : [ "null", {
+      "type" : "map",
+      "values" : "string"
+    } ]
+  }, {
+    "name" : "paymentDate",
+    "type" : [ "null", "string" ]
+  }, {
+    "name" : "paymentMethodId",
+    "type" : [ "null", "string" ]
+  }, {
+    "name" : "paymentMethodType",
+    "type" : [ "null", "PaymentMethodType" ]
+  }, {
+    "name" : "status",
+    "type" : [ "null", "poc.ecomm.dto.PaymentStatus" ]
+  }, {
+    "name" : "transactionId",
+    "type" : [ "null", "string" ]
+  }, {
+    "name" : "transactions",
+    "type" : [ "null", {
+      "type" : "array",
+      "items" : "poc.ecomm.dto.PaymentInfo_.PaymentTransaction"
+    } ]
+  } ]
+}
