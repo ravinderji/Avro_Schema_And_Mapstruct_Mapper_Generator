@@ -9,16 +9,37 @@ import java.lang.reflect.*;
 import java.util.*;
 import java.util.stream.Collectors;
 
+/**
+ * Utility class for generating MapStruct mappers between Java DTOs and Avro GenericRecords.
+ * 
+ * <p>This class provides functionality to automatically generate MapStruct mapper interfaces
+ * that can convert between Java DTOs and Avro GenericRecords, with support for complex
+ * type mappings, nested objects, and collections.</p>
+ *
+ * <h2>Features:</h2>
+ * <ul>
+ *   <li>Generates bi-directional mappers (toRecord and fromRecord methods)</li>
+ *   <li>Handles nested DTOs and collections</li>
+ *   <li>Supports custom type conversions for enums and Java 8 date/time types</li>
+ *   <li>Automatically manages mapper dependencies</li>
+ *   <li>Sanitizes field names for Avro compatibility</li>
+ * </ul>
+ *
+ * @author Ravinderjeet Singh Nagapl
+ * @version 1.0.0
+ * @since 2025-09-14
+ */
 public class MapperGenerator {
 
     private static final Set<Class<?>> GENERATED_MAPPERS = new HashSet<>();
 
     /**
-     * Entry point.
-     *
-     * @param clazz     DTO class (loaded with the provided loader)
-     * @param outputDir directory to write generated .java files
-     * @param loader    ClassLoader that can load classes from the scanned JAR
+     * Generates a MapStruct mapper interface for the specified DTO class.
+     * 
+     * @param clazz     The DTO class to generate a mapper for
+     * @param outputDir The directory where generated mapper files will be written
+     * @param loader    The ClassLoader that can load classes from the scanned JAR
+     * @throws Exception if an error occurs during mapper generation
      */
     public static void generate(Class<?> clazz, File outputDir, ClassLoader loader) throws Exception {
         GENERATED_MAPPERS.clear();
@@ -26,6 +47,14 @@ public class MapperGenerator {
         generateMapper(clazz, outputDir, loader);
     }
 
+    /**
+     * Generates a mapper interface for the specified class and writes it to the output directory.
+     * 
+     * @param clazz     The class to generate a mapper for
+     * @param outputDir The base output directory for generated mappers
+     * @param loader    The ClassLoader for resolving types
+     * @throws Exception if an error occurs during generation
+     */
     private static void generateMapper(Class<?> clazz, File outputDir, ClassLoader loader) throws Exception {
         if (clazz == null) return;
         if (clazz.isEnum()) return; // skip enums
@@ -158,7 +187,13 @@ public class MapperGenerator {
         }
     }
 
-    // Find non-java DTOs referenced by fields, also inspects collection/map generics
+    /**
+     * Finds all non-Java DTOs referenced by the specified class, including those in collections and maps.
+     * 
+     * @param clazz  The class to scan for nested DTOs
+     * @param loader The ClassLoader for resolving generic type parameters
+     * @return A set of DTO classes referenced by the specified class
+     */
     private static Set<Class<?>> findNestedDtos(Class<?> clazz, ClassLoader loader) {
         Set<Class<?>> result = new LinkedHashSet<>();
         for (Field field : clazz.getDeclaredFields()) {
@@ -195,6 +230,12 @@ public class MapperGenerator {
         return result;
     }
 
+    /**
+     * Checks if a class is a DTO that needs mapping.
+     * 
+     * @param clazz The class to check
+     * @return true if the class is a DTO, false otherwise
+     */
     private static boolean isDto(Class<?> clazz) {
         return clazz != null
                 && !clazz.isPrimitive()
@@ -202,9 +243,14 @@ public class MapperGenerator {
                 && !clazz.getName().startsWith("java.");
     }
 
-    // Produce a mapping annotation line for a field, using sanitized Avro target name.
-    // When toRecord == true -> DTO -> GenericRecord ; use qualifiedByName = "fromX" (enum->string)
-    // When toRecord == false -> GenericRecord -> DTO ; use qualifiedByName = "toX" (string->enum)
+    /**
+     * Generates a MapStruct @Mapping annotation for a field.
+     * 
+     * @param field     The field to generate mapping for
+     * @param toRecord  If true, generates mapping for DTO to Record conversion;
+     *                  if false, generates mapping for Record to DTO conversion
+     * @return The generated @Mapping annotation as a string
+     */
     private static String generateMappingAnnotation(Field field, boolean toRecord) {
         String fieldName = field.getName();
         String sanitizedField = sanitizeName(fieldName);
@@ -224,7 +270,12 @@ public class MapperGenerator {
         return ann.toString();
     }
 
-    // Return a simple unique key for conversion methods to dedupe them
+    /**
+     * Generates a unique key for conversion methods to avoid duplicates.
+     * 
+     * @param clazz The class to generate a key for
+     * @return A unique string key for the type, or null if no conversion is needed
+     */
     private static String conversionKeyForType(Class<?> clazz) {
         if (clazz == null) return null;
         if (clazz.isEnum()) return "enum:" + clazz.getName();
@@ -233,7 +284,12 @@ public class MapperGenerator {
         return null;
     }
 
-    // Returns conversion method pair (to/from) for enum or date types (string)
+    /**
+     * Generates conversion methods for enums and date/time types.
+     * 
+     * @param clazz The class to generate conversion methods for
+     * @return The generated conversion methods as a string, or null if not applicable
+     */
     private static String getConversionMethodForType(Class<?> clazz) {
         if (clazz == null) return null;
 
@@ -283,7 +339,14 @@ public class MapperGenerator {
         return null;
     }
 
-    // Resolve Type -> Class using the provided loader, with $ fallback for inner classes
+    /**
+     * Resolves a Type to a Class using the provided ClassLoader.
+     * 
+     * @param type   The type to resolve
+     * @param loader The ClassLoader to use for resolution
+     * @return The resolved Class
+     * @throws RuntimeException if the type cannot be resolved
+     */
     private static Class<?> resolveClass(Type type, ClassLoader loader) {
         try {
             if (type == null) return Object.class;
@@ -325,12 +388,22 @@ public class MapperGenerator {
         }
     }
 
-    // sanitize names for Avro-compatible field names
+    /**
+     * Sanitizes a field name to be Avro-compatible.
+     * 
+     * @param name The original field name
+     * @return The sanitized field name
+     */
     private static String sanitizeName(String name) {
         return name == null ? null : name.replaceAll("[^a-zA-Z0-9_]", "_");
     }
 
-    // canonical name safe (returns dot-notation canonical name or null)
+    /**
+     * Gets the canonical name of a class with proper handling of inner classes.
+     * 
+     * @param clazz The class to get the canonical name for
+     * @return The canonical name in dot notation, or null if not available
+     */
     private static String safeCanonicalName(Class<?> clazz) {
         try {
             return clazz.getCanonicalName();

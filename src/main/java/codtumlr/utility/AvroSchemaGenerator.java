@@ -14,20 +14,37 @@ import java.io.FileWriter;
 import java.util.*;
 
 /**
- * AvroSchemaGenerator
+ * Utility class for generating Avro schemas from Java classes.
+ * 
+ * <p>This class provides functionality to convert Java classes into Avro schema files (.avsc),
+ * with special handling for nested types and Java 8 date/time types.</p>
  *
- * Features:
- * - Externalizes nested named types (record/enum) into separate .avsc files.
- * - Replaces inline definitions with fully-qualified-name references in parent schema.
- * - Automatically injects namespace if missing.
- * - Writes root schema only once under its namespace path.
- * - Sanitizes directory paths (replaces '$' with '_').
+ * <h2>Key Features:</h2>
+ * <ul>
+ *   <li>Externalizes nested named types (record/enum) into separate .avsc files</li>
+ *   <li>Replaces inline definitions with fully-qualified-name references in parent schema</li>
+ *   <li>Automatically injects namespace if missing</li>
+ *   <li>Writes root schema under its namespace path</li>
+ *   <li>Sanitizes directory paths (replaces '$' with '_')</li>
+ *   <li>Handles Java 8 date/time types through Jackson's JavaTimeModule</li>
+ * </ul>
+ *
+ * @author Ravinderjeet Singh Nagapl
+ * @version 1.0.0
+ * @since 2025-09-14
  */
 public class AvroSchemaGenerator {
 
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final LinkedHashMap<String, JsonNode> externalized = new LinkedHashMap<>();
 
+    /**
+     * Generates Avro schema files for the given Java class and its nested types.
+     * 
+     * @param rootClazz The root Java class to generate schema for
+     * @param outputDir The directory where schema files will be written
+     * @throws Exception if an error occurs during schema generation or file writing
+     */
     public static void generate(Class<?> rootClazz, File outputDir) throws Exception {
         outputDir.mkdirs();
         externalized.clear();
@@ -68,6 +85,14 @@ public class AvroSchemaGenerator {
         System.out.println("Wrote root schema: " + rootFile.getAbsolutePath());
     }
 
+    /**
+     * Recursively transforms a JSON node representing an Avro schema, handling nested types.
+     * 
+     * @param node The JSON node to transform
+     * @param parentNamespace The namespace of the parent node
+     * @param isRoot Whether this is the root node of the schema
+     * @return The transformed JSON node with nested types processed
+     */
     private static JsonNode transformNode(JsonNode node, String parentNamespace, boolean isRoot) {
         if (node == null || node.isNull()) return node;
 
@@ -169,11 +194,24 @@ public class AvroSchemaGenerator {
         return node;
     }
 
+    /**
+     * Extracts the namespace from a JSON node representing an Avro schema.
+     * 
+     * @param node The JSON node to extract namespace from
+     * @return The namespace string, or null if not found
+     */
     private static String getNamespace(JsonNode node) {
         return (node != null && node.has("namespace") && node.get("namespace").isTextual())
                 ? node.get("namespace").asText() : null;
     }
 
+    /**
+     * Constructs a fully qualified name for a schema node.
+     * 
+     * @param node The JSON node to get the name from
+     * @param defaultNamespace The default namespace to use if not specified in the node
+     * @return The fully qualified name in the format "namespace.name"
+     */
     private static String getFQName(JsonNode node, String defaultNamespace) {
         if (node.has("name")) {
             String name = node.get("name").asText();
@@ -183,6 +221,13 @@ public class AvroSchemaGenerator {
         return "UnknownRoot";
     }
 
+    /**
+     * Sanitizes a fully qualified name for use in file system paths.
+     * 
+     * @param fqName The fully qualified name to sanitize
+     * @return A sanitized path string with dots replaced by file separators
+     *         and dollar signs replaced by underscores
+     */
     private static String sanitizePath(String fqName) {
         return fqName.replaceAll("\\$", "_").replace('.', File.separatorChar);
     }
