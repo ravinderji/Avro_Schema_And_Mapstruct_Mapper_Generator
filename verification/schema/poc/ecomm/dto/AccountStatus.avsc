@@ -1,6 +1,0 @@
-{
-  "type" : "enum",
-  "name" : "AccountStatus",
-  "namespace" : "poc.ecomm.dto",
-  "symbols" : [ "ACTIVE", "PENDING_VERIFICATION", "SUSPENDED", "CLOSED", "LOCKED" ]
-}

@@ -1,5 +1,0 @@
-{
-  "type" : "enum",
-  "name" : "PaymentMethodType",
-  "symbols" : [ "CREDIT_CARD", "DEBIT_CARD", "BANK_ACCOUNT", "DIGITAL_WALLET", "CRYPTO", "GIFT_CARD", "BANK_TRANSFER" ]
-}

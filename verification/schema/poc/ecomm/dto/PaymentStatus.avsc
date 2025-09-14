@@ -1,5 +1,0 @@
-{
-  "type" : "enum",
-  "name" : "PaymentStatus",
-  "symbols" : [ "PENDING", "AUTHORIZED", "CAPTURED", "PARTIALLY_REFUNDED", "REFUNDED", "VOIDED", "FAILED", "DECLINED", "EXPIRED", "PROCESSING", "REQUIRES_ACTION", "REQUIRES_CAPTURE", "CANCELED", "REVERSED", "DISPUTED" ]
-}

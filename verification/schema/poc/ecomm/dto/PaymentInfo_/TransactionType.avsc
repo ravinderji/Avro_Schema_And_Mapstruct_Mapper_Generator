@@ -1,5 +1,0 @@
-{
-  "type" : "enum",
-  "name" : "TransactionType",
-  "symbols" : [ "AUTHORIZATION", "CAPTURE", "REFUND", "VOID", "AUTHENTICATION", "SETTLEMENT" ]
-}

@@ -16,10 +16,12 @@ import java.util.*;
 /**
  * AvroSchemaGenerator
  *
+ * Features:
  * - Externalizes nested named types (record/enum) into separate .avsc files.
  * - Replaces inline definitions with fully-qualified-name references in parent schema.
- * - Writes the root schema only once under its namespace path to avoid duplicates.
- * - Sanitizes filenames to avoid illegal characters.
+ * - Automatically injects namespace if missing.
+ * - Writes root schema only once under its namespace path.
+ * - Sanitizes directory paths (replaces '$' with '_').
  */
 public class AvroSchemaGenerator {
 
@@ -30,7 +32,7 @@ public class AvroSchemaGenerator {
         outputDir.mkdirs();
         externalized.clear();
 
-        // Build raw Avro Schema using Jackson AvroMapper
+        // 1) Build raw Avro Schema using Jackson AvroMapper
         AvroMapper avroMapper = AvroMapper.builder()
                 .addModule(new JavaTimeModule())
                 .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
@@ -38,42 +40,32 @@ public class AvroSchemaGenerator {
 
         Schema rawSchema = avroMapper.schemaFor(rootClazz).getAvroSchema();
 
-        // Convert raw schema to JSON tree
+        // 2) Convert raw schema to JSON tree for safe editing
         JsonNode rawJson = JSON.readTree(rawSchema.toString(true));
 
-        // Transform JSON tree and externalize nested named types
+        // 3) Transform JSON tree and externalize nested named types
         JsonNode cleanedRoot = transformNode(rawJson, getNamespace(rawJson), true);
 
-        // Write externalized types first
+        // 4) Write externalized types first
         for (Map.Entry<String, JsonNode> e : externalized.entrySet()) {
             String fqName = e.getKey();
             JsonNode node = e.getValue();
-            writeSchemaFile(outputDir, fqName, node);
+            File f = new File(outputDir, sanitizePath(fqName) + ".avsc");
+            f.getParentFile().mkdirs();
+            try (FileWriter fw = new FileWriter(f)) {
+                fw.write(JSON.writerWithDefaultPrettyPrinter().writeValueAsString(node));
+            }
+            System.out.println("Wrote external schema: " + f.getAbsolutePath());
         }
 
-        // Write root schema under its namespace path
+        // 5) Write root schema under its namespace path
         String rootFQName = getFQName(cleanedRoot, getNamespace(cleanedRoot));
-        writeSchemaFile(outputDir, rootFQName, cleanedRoot);
-    }
-
-    private static void writeSchemaFile(File outputDir, String fqName, JsonNode node) throws Exception {
-        // Split FQ name by '.' and sanitize each segment
-        String path = Arrays.stream(fqName.split("\\."))
-                .map(AvroSchemaGenerator::sanitizeFileName)
-                .reduce((a, b) -> a + File.separator + b)
-                .orElse(sanitizeFileName(fqName));
-
-        File f = new File(outputDir, path + ".avsc");
-        f.getParentFile().mkdirs();
-        try (FileWriter fw = new FileWriter(f)) {
-            fw.write(JSON.writerWithDefaultPrettyPrinter().writeValueAsString(node));
+        File rootFile = new File(outputDir, sanitizePath(rootFQName) + ".avsc");
+        rootFile.getParentFile().mkdirs();
+        try (FileWriter fw = new FileWriter(rootFile)) {
+            fw.write(JSON.writerWithDefaultPrettyPrinter().writeValueAsString(cleanedRoot));
         }
-        System.out.println("Wrote schema: " + f.getAbsolutePath());
-    }
-
-    private static String sanitizeFileName(String name) {
-        // Replace any character not allowed in filenames with underscore
-        return name.replaceAll("[^a-zA-Z0-9_]", "_");
+        System.out.println("Wrote root schema: " + rootFile.getAbsolutePath());
     }
 
     private static JsonNode transformNode(JsonNode node, String parentNamespace, boolean isRoot) {
@@ -81,14 +73,18 @@ public class AvroSchemaGenerator {
 
         if (node.isObject()) {
             ObjectNode obj = (ObjectNode) node;
+
             JsonNode typeNode = obj.get("type");
             String typeStr = (typeNode != null && typeNode.isTextual()) ? typeNode.asText() : null;
             boolean isNamedType = typeStr != null && (typeStr.equals("record") || typeStr.equals("enum")) && obj.has("name");
 
             if (isNamedType) {
                 String name = obj.get("name").asText();
+                // Inject namespace if missing
                 String namespace = obj.has("namespace") ? obj.get("namespace").asText() : parentNamespace;
-                String fqName = (namespace != null && !namespace.isEmpty()) ? (namespace + "." + name) : name;
+                ((ObjectNode) obj).put("namespace", namespace != null ? namespace : "default");
+
+                String fqName = namespace != null && !namespace.isEmpty() ? namespace + "." + name : name;
 
                 if (!isRoot) {
                     // Transform children first
@@ -120,13 +116,14 @@ public class AvroSchemaGenerator {
                         }
                     }
 
-                    // Avoid duplicate writes
-                    externalized.putIfAbsent(sanitizeFQName(fqName), processedNamed);
+                    if (!externalized.containsKey(fqName)) {
+                        externalized.put(fqName, processedNamed);
+                    }
 
-                    // Replace inline definition with fully-qualified-name reference
-                    return JSON.getNodeFactory().textNode(sanitizeFQName(fqName));
+                    // Replace inline definition with FQ name reference
+                    return JSON.getNodeFactory().textNode(fqName);
                 }
-                // Root node: fall through to transform children in-place
+                // Root: fall through
             }
 
             // Transform object properties recursively
@@ -159,7 +156,7 @@ public class AvroSchemaGenerator {
             return out;
         }
 
-        // Array (for unions, array items)
+        // Array / union
         if (node.isArray()) {
             ArrayNode arr = JSON.createArrayNode();
             for (JsonNode e : node) {
@@ -168,7 +165,7 @@ public class AvroSchemaGenerator {
             return arr;
         }
 
-        // Primitives: return as-is
+        // Primitive: return as-is
         return node;
     }
 
@@ -186,11 +183,7 @@ public class AvroSchemaGenerator {
         return "UnknownRoot";
     }
 
-    private static String sanitizeFQName(String fqName) {
-        return Arrays.stream(fqName.split("\\."))
-                .map(AvroSchemaGenerator::sanitizeFileName)
-                .reduce((a, b) -> a + "." + b)
-                .orElse(sanitizeFileName(fqName));
+    private static String sanitizePath(String fqName) {
+        return fqName.replaceAll("\\$", "_").replace('.', File.separatorChar);
     }
-
 }
