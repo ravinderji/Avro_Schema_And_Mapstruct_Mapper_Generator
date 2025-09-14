@@ -4,11 +4,11 @@
 - [Basic Usage](#basic-usage)
 - [Command Line Interface](#command-line-interface)
 - [Programmatic API](#programmatic-api)
-- [Schema Generation Modes](#schema-generation-modes)
 - [Type Mapping Reference](#type-mapping-reference)
 - [Examples](#examples)
 - [Best Practices](#best-practices)
 - [Troubleshooting](#troubleshooting)
+- [Sample Nested DTOs](#sample-nested-dtos)
 
 ## Basic Usage
 
@@ -21,7 +21,7 @@ java -jar avro-mapstruct-generator.jar \
     --jar=<path-to-jar> \
     --out=<output-directory> \
     [--packages=<package-list>] \
-    [--classes=<class-list>] \
+    [--classes=<class-list>]
 ```
 
 ### Maven Plugin
@@ -72,68 +72,6 @@ MapperGenerator.generate(
 );
 ```
 
-## Schema Generation Modes
-
-### 1. INLINE Mode
-Generates a single `.avsc` file with all type definitions inlined.
-
-**Example Output:**
-```json
-{
-  "type": "record",
-  "name": "Order",
-  "fields": [
-    {
-      "name": "orderId",
-      "type": "string"
-    },
-    {
-      "name": "items",
-      "type": {
-        "type": "array",
-        "items": {
-          "type": "record",
-          "name": "OrderItem",
-          "fields": [
-            {"name": "productId", "type": "string"},
-            {"name": "quantity", "type": "int"}
-          ]
-        }
-      }
-    }
-  ]
-}
-```
-
-### 2. STANDALONE Mode (Default)
-Generates separate `.avsc` files for each type with proper references.
-
-**File: Order.avsc**
-```json
-{
-  "type": "record",
-  "name": "Order",
-  "namespace": "com.example.dto",
-  "fields": [
-    {"name": "orderId", "type": "string"},
-    {"name": "items", "type": {"type": "array", "items": "com.example.dto.OrderItem"}}
-  ]
-}
-```
-
-**File: OrderItem.avsc**
-```json
-{
-  "type": "record",
-  "name": "OrderItem",
-  "namespace": "com.example.dto",
-  "fields": [
-    {"name": "productId", "type": "string"},
-    {"name": "quantity", "type": "int"}
-  ]
-}
-```
-
 ## Type Mapping Reference
 
 | Java Type | Avro Type | Notes |
@@ -166,12 +104,11 @@ java -jar avro-mapstruct-generator.jar \
 ### Advanced Example
 
 ```bash
-# Generate only for specific packages with custom schema flavor
+# Generate only for specific packages
 java -jar avro-mapstruct-generator.jar \
     --jar=my-dtos.jar \
     --out=generated \
-    --packages=com.example.orders,com.example.customers \
-    --include-dependencies
+    --packages=com.example.orders,com.example.customers
 ```
 
 ## Best Practices
@@ -196,7 +133,6 @@ java -jar avro-mapstruct-generator.jar \
 
 1. **Class Not Found**
    - Ensure all dependencies are included in the classpath
-   - Use `--include-dependencies` if scanning a fat JAR
 
 2. **Schema Generation Failures**
    - Check for circular dependencies in your DTOs
@@ -215,6 +151,111 @@ For additional support, please [open an issue](https://github.com/yourusername/a
 - Relevant code snippets
 - Stack traces (if any)
 - Expected vs. actual behavior
+
+## Sample Nested DTOs
+
+The project includes a set of sample DTOs in the `sample_nested_dto` module that demonstrate complex object relationships and type mappings. These samples are perfect for testing the generator's capabilities.
+
+### Sample DTO Structure
+
+The sample includes the following DTOs with complex relationships:
+
+1. **User** - Represents an e-commerce user with orders and addresses
+2. **Order** - Contains order details with line items and status history
+3. **OrderItem** - Individual items within an order
+4. **PaymentInfo** - Payment details with transaction history
+5. **Shipment** - Shipping information with tracking events
+6. **Address** - Physical address information
+
+### Example: Generating Schemas from Sample DTOs
+
+1. First, build the sample module:
+
+```bash
+cd sample_nested_dto
+mvn clean install
+```
+
+2. Then generate schemas and mappers:
+
+```bash
+# Generate for all DTOs in the sample
+java -jar ../target/avro-mapstruct-generator.jar \
+    --jar=target/sample-nested-dto-1.0.0.jar \
+    --out=generated \
+    --packages=poc.ecomm.dto
+
+# Or generate for specific DTOs
+java -jar ../target/avro-mapstruct-generator.jar \
+    --jar=target/sample-nested-dto-1.0.0.jar \
+    --out=generated \
+    --classes=poc.ecomm.dto.User,poc.ecomm.dto.Order
+```
+
+### Key Features Demonstrated
+
+1. **Complex Nested Objects**:
+   ```java
+   public class Order {
+       private String id;
+       private List<OrderItem> items;
+       private List<OrderStatusHistory> statusHistory;
+       // ...
+   }
+   ```
+
+2. **Polymorphic Types**:
+   ```java
+   public abstract class PaymentMethod {
+       // Base class with common fields
+   }
+   
+   public static class CreditCard extends PaymentMethod { /* ... */ }
+   public static class BankAccount extends PaymentMethod { /* ... */ }
+   public static class DigitalWallet extends PaymentMethod { /* ... */ }
+   ```
+
+3. **Temporal Types**:
+   ```java
+   public class OrderStatusHistory {
+       private LocalDateTime timestamp;
+       // ...
+   }
+   ```
+
+4. **Collections and Maps**:
+   ```java
+   public class User {
+       private Map<String, Address> addresses;  // Keyed by address type (e.g., "HOME", "WORK")
+       private List<Order> orders;
+       // ...
+   }
+   ```
+
+### Expected Output
+
+When you run the generator, it will create:
+
+1. **Avro Schemas** (`*.avsc` files) for each DTO
+2. **MapStruct Mappers** for converting between DTOs and Avro records
+
+
+### Testing the Generated Code
+
+You can test the generated mappers :
+
+This will verify that:
+- All DTOs can be converted to Avro records and back
+- Nested objects and collections are properly handled
+- Type conversions work as expected
+- Polymorphic types are correctly serialized/deserialized
+
+### Customizing the Sample
+
+To experiment with different DTO structures:
+1. Add new DTOs to the `poc.ecomm.dto` package
+2. Update the existing DTOs with new fields or relationships
+3. Run the generator to see how the schemas and mappers are updated
 
 ---
  2025 Ravinderjeet Singh Nagapl. All rights reserved.

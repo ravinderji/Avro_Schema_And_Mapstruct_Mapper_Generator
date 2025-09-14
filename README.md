@@ -73,9 +73,6 @@ src/
 │   ├── AvroSchemaGenerator.java # Avro schema generation logic
 │   ├── MapperGenerator.java  # MapStruct mapper generation
 │   ├── ClassScanner.java     # Classpath scanning utilities
-│   ├── TypeUtils.java        # Type conversion helpers
-│   ├── SchemaFlavor.java     # Schema generation strategies
-│   └── EnumUtils.java        # Enum handling utilities
 └── test/                    # Unit and integration tests
 ```
 
