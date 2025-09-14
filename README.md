@@ -79,8 +79,7 @@ src/
 ## Documentation
 
 - [Usage Guide](USAGE.md) - Detailed usage instructions and examples
-- [API Documentation](https://your-docs-url) - Javadoc API reference
-- [Examples](/examples) - Sample DTOs and generated outputs
+
 
 ## License
 
